@@ -122,8 +122,21 @@ function renderChart(rows) {
   $('#chart').innerHTML=svg+'</svg>';
 }
 
+let approved = [];
+
+function renderApproved() {
+  const units=approved.reduce((t,v)=>t+v,0);
+  const costs=analysis.products.map((p,i)=>approved[i]*p.cost);
+  document.querySelectorAll('[data-cost]').forEach((cell,i)=>{cell.textContent=money(costs[i]);});
+  const changed=analysis.products.filter((p,i)=>approved[i]!==p.quantity).length;
+  $('#approved-total').textContent=`Бекітілгені: ${number(units)} дана · өндіріс құны ${money(costs.reduce((t,v)=>t+v,0))}${changed?` · қолмен өзгертілген өнім: ${changed}`:''}`;
+  $('#hero-quantity-value').textContent=`${number(units)} дана`;
+  $('#reset-approved').hidden=!changed;
+}
+
 function render(result) {
   analysis=result;
+  approved=result.products.map(p=>p.quantity);
   const simulated = result.synthetic;
   const observedOnly = !simulated || result.uploaded_sample;
   $('#source-label').textContent=result.uploaded_sample?'ЖҮКТЕЛГЕН ЖАСАНДЫ ҮЛГІ':simulated?'ЖАСАНДЫ ТАРИХ · ДЕМО':'ЖҮКТЕЛГЕН ДЕРЕКТЕР';
@@ -136,10 +149,10 @@ function render(result) {
   const quantity=result.products.reduce((total,p)=>total+p.quantity,0);
   const demand=result.products.reduce((total,p)=>total+p.forecast,0);
   const cost=result.products.reduce((total,p)=>total+p.production_cost,0);
-  $('#hero-quantity-value').textContent=`${number(quantity)} дана`;
   $('#plan-stats').innerHTML=stat('Пісіруге ұсынылатын көлем',`${number(quantity)} дана`,'Барлық өнімдер бойынша',true)+stat('Сұраныс болжамы',`${number(demand)} дана`,'Болжам; нақты тапсырыс емес')+stat('Жоспарланған өндіріс құны',money(cost),'Өнімдердің айнымалы өзіндік құны');
   const productArt=(name)=>({ 'Круассан':'croissant','Нан':'bread','Самса':'samsa' }[name]);
-  $('#products').innerHTML=result.products.map((p)=>`<tr><td><div class="product-name"><span class="product-icon" aria-hidden="true">${productArt(p.name)?`<img src="/assets/${productArt(p.name)}.svg" alt="" width="52" height="44">`:'✳'}</span><span>${escapeHTML(p.name)}<small>БАҒАСЫ ${money(p.price)}</small></span></div></td><td data-label="Сұраныс болжамы">${number(p.forecast)} дана</td><td data-label="Болжам ауқымы">${number(p.lower)}–${number(p.upper)}</td><td data-label="Пісіру ұсынысы"><span class="quantity-pill">${number(p.quantity)} дана</span></td><td data-label="Өндіріс құны">${money(p.production_cost)}</td></tr>`).join('');
+  $('#products').innerHTML=result.products.map((p)=>`<tr><td><div class="product-name"><span class="product-icon" aria-hidden="true">${productArt(p.name)?`<img src="/assets/${productArt(p.name)}.svg" alt="" width="52" height="44">`:'✳'}</span><span>${escapeHTML(p.name)}<small>БАҒАСЫ ${money(p.price)}</small></span></div></td><td data-label="Сұраныс болжамы">${number(p.forecast)} дана</td><td data-label="Болжам ауқымы">${number(p.lower)}–${number(p.upper)}</td><td data-label="Пісіру ұсынысы"><span class="quantity-pill">${number(p.quantity)} дана</span></td><td data-label="Бекітілген саны"><input class="approved" type="number" inputmode="numeric" min="0" max="1000000" step="1" value="${p.quantity}" aria-label="${escapeHTML(p.name)}: бекітілген саны"></td><td data-label="Өндіріс құны" data-cost>${money(p.production_cost)}</td></tr>`).join('');
+  renderApproved();
   $('#product-count').textContent=`${result.products.length} өнім`;
   $('#actual-label').textContent=observedOnly?'Байқалған сатылым':'Үлгідегі сұраныс';
   renderChart(result.chart);
@@ -156,7 +169,7 @@ function render(result) {
 
 function busy(value) {
   $('#loading').hidden=!value;
-  for(const id of ['recalculate','download-plan','download-plan-ready','download-report','reset-sample']) $( `#${id}`).disabled=value || (id.startsWith('download')&&!analysis);
+  for(const id of ['recalculate','print-plan','download-plan','download-plan-ready','download-report','reset-sample']) $( `#${id}`).disabled=value || ((id.startsWith('download')||id.startsWith('print'))&&!analysis);
   $('#csv-file').disabled=value;
   $('#buffer').disabled=value;
 }
@@ -199,7 +212,7 @@ function renderUploadSuccess(fileName, result) {
   const sample = Boolean(result.synthetic);
   $('#upload-success-title').textContent=sample?'Жасанды үлгі жүктелді. Жоспар дайын.':'Деректер жүктелді. Ертеңгі жоспар дайын.';
   $('#upload-success-details').textContent=`${fileName} · ${number(result.rows)} жол · ${result.products.length} өнім · ${dateLabel(result.start_date)} — ${dateLabel(result.end_date)}. ${dateLabel(result.next_date)} күніне ұсыныс дайын.`;
-  $('#upload-success-note').textContent=`${sample?'Бұл — жасанды үлгі, нақты бизнес нәтижесі емес. ':''}${hosted?'Файл Vercel серверінде осы сұрау кезінде өңделеді.':'Файл осы компьютерде өңделеді.'} Қолданба сақтамайды; бетті жаңартсаңыз, қайта жүктеңіз.`;
+  $('#upload-success-note').textContent=`${sample?'Бұл — жасанды үлгі, нақты бизнес нәтижесі емес. ':''}${hosted?'Файл Vercel серверінде осы сұрау кезінде өңделеді.':'Файл осы компьютерде өңделеді.'} Сервер сақтамайды. Бетті жаңартсаңыз, қайта жүктеңіз.`;
   $('#upload-success').hidden=false;
 }
 
@@ -242,11 +255,27 @@ $('#csv-file').addEventListener('change',async(event)=>{
 $('#download-plan-ready').addEventListener('click',()=>$('#download-plan').click());
 $('#download-plan').addEventListener('click',()=>{
   if(!analysis)return;
-  const rows=[['source','date','product','forecast','recommended','unit_price_kzt','unit_cost_kzt','production_cost_kzt'],...analysis.products.map(p=>[analysis.synthetic?'SYNTHETIC_DEMO':'USER_UPLOADED_UNVERIFIED',analysis.next_date,p.name,p.forecast,p.quantity,p.price,p.cost,p.production_cost])];
+  const rows=[['source','date','product','forecast','recommended','approved','unit_price_kzt','unit_cost_kzt','approved_production_cost_kzt'],...analysis.products.map((p,i)=>[analysis.synthetic?'SYNTHETIC_DEMO':'USER_UPLOADED_UNVERIFIED',analysis.next_date,p.name,p.forecast,p.quantity,approved[i],p.price,p.cost,approved[i]*p.cost])];
   download(`israptama-${analysis.synthetic?'DEMO-':''}plan-${analysis.next_date}.csv`,'\ufeff'+rows.map(r=>r.map(csvCell).join(',')).join('\r\n'),'text/csv;charset=utf-8');
 });
 $('#download-report').addEventListener('click',()=>{
   if(!analysis)return;
   download(`israptama-${analysis.synthetic?'DEMO-':''}evaluation.json`,JSON.stringify({notice:analysis.synthetic?'SYNTHETIC SIMULATION. NOT REAL BUSINESS SAVINGS.':'OBSERVED SALES LOWER-BOUND SCENARIO. NOT VERIFIED SAVINGS.',assumptions:'No carryover or salvage. Revenue minus all variable production costs. Fixed costs excluded.',...analysis},null,2),'application/json');
 });
+$('#products').addEventListener('input',(event)=>{
+  if(!event.target.matches('.approved'))return;
+  const index=[...document.querySelectorAll('.approved')].indexOf(event.target);
+  const value=Math.floor(Number(event.target.value));
+  approved[index]=Number.isFinite(value)?Math.min(Math.max(value,0),1000000):0;
+  renderApproved();
+});
+$('#products').addEventListener('change',(event)=>{
+  if(event.target.matches('.approved'))event.target.value=approved[[...document.querySelectorAll('.approved')].indexOf(event.target)];
+});
+$('#reset-approved').addEventListener('click',()=>{
+  approved=analysis.products.map(p=>p.quantity);
+  document.querySelectorAll('.approved').forEach((input,i)=>{input.value=approved[i];});
+  renderApproved();
+});
+$('#print-plan').addEventListener('click',()=>{showView('plan');window.print();});
 update();
