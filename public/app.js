@@ -122,7 +122,13 @@ function renderChart(rows) {
   $('#chart').innerHTML=svg+'</svg>';
 }
 
+const STORE = 'israptama.csv';
 let approved = [];
+const storage = {
+  get() { try { return localStorage.getItem(STORE); } catch { return null; } },
+  set(v) { try { localStorage.setItem(STORE, v); return true; } catch { return false; } },
+  clear() { try { localStorage.removeItem(STORE); } catch { /* storage unavailable */ } },
+};
 
 function renderApproved() {
   const units=approved.reduce((t,v)=>t+v,0);
@@ -212,7 +218,7 @@ function renderUploadSuccess(fileName, result) {
   const sample = Boolean(result.synthetic);
   $('#upload-success-title').textContent=sample?'Жасанды үлгі жүктелді. Жоспар дайын.':'Деректер жүктелді. Ертеңгі жоспар дайын.';
   $('#upload-success-details').textContent=`${fileName} · ${number(result.rows)} жол · ${result.products.length} өнім · ${dateLabel(result.start_date)} — ${dateLabel(result.end_date)}. ${dateLabel(result.next_date)} күніне ұсыныс дайын.`;
-  $('#upload-success-note').textContent=`${sample?'Бұл — жасанды үлгі, нақты бизнес нәтижесі емес. ':''}${hosted?'Файл Vercel серверінде осы сұрау кезінде өңделеді.':'Файл осы компьютерде өңделеді.'} Сервер сақтамайды. Бетті жаңартсаңыз, қайта жүктеңіз.`;
+  $('#upload-success-note').textContent=`${sample?'Бұл — жасанды үлгі, нақты бизнес нәтижесі емес. ':''}${hosted?'Файл Vercel серверінде осы сұрау кезінде өңделеді.':'Файл осы компьютерде өңделеді.'} Сервер сақтамайды. Бетті жаңартқаннан кейін де қалуы үшін «Деректер» бөлімінде есте сақтауды қосыңыз.`;
   $('#upload-success').hidden=false;
 }
 
@@ -234,6 +240,7 @@ $('#recalculate').addEventListener('click',()=>update());
 $('#reset-sample').addEventListener('click',async()=>{
   if(await update(null,0)){
     $('#upload-success').hidden=true;
+    storage.clear();$('#remember').checked=false;
     $('#buffer').value=0;$('#buffer-value').textContent='0%';$('#csv-file').value='';$('#file-name').textContent='Файл таңдалмады';
   }
 });
@@ -244,6 +251,7 @@ $('#csv-file').addEventListener('change',async(event)=>{
   try {
     const text=await file.text();
     if(await update(text)){
+      remember(text);
       $('#file-name').textContent=file.name;
       renderUploadSuccess(file.name,analysis);
       showView('plan');
@@ -262,6 +270,15 @@ $('#download-report').addEventListener('click',()=>{
   if(!analysis)return;
   download(`israptama-${analysis.synthetic?'DEMO-':''}evaluation.json`,JSON.stringify({notice:analysis.synthetic?'SYNTHETIC SIMULATION. NOT REAL BUSINESS SAVINGS.':'OBSERVED SALES LOWER-BOUND SCENARIO. NOT VERIFIED SAVINGS.',assumptions:'No carryover or salvage. Revenue minus all variable production costs. Fixed costs excluded.',...analysis},null,2),'application/json');
 });
+function remember(text) {
+  if(!$('#remember').checked){storage.clear();return;}
+  if(!storage.set(text)){
+    $('#remember').checked=false;
+    $('#error').textContent='Браузер файлды сақтай алмады. Жоспар дайын, бірақ келесі жолы файлды қайта жүктеңіз.';
+    $('#error').hidden=false;
+  }
+}
+
 $('#products').addEventListener('input',(event)=>{
   if(!event.target.matches('.approved'))return;
   const index=[...document.querySelectorAll('.approved')].indexOf(event.target);
@@ -278,4 +295,19 @@ $('#reset-approved').addEventListener('click',()=>{
   renderApproved();
 });
 $('#print-plan').addEventListener('click',()=>{showView('plan');window.print();});
-update();
+$('#remember').addEventListener('change',()=>{
+  if(!$('#remember').checked)storage.clear();
+  else if(uploadedCSV)remember(uploadedCSV);
+});
+
+(async()=>{
+  const saved=storage.get();
+  if(saved){
+    $('#remember').checked=true;
+    if(await update(saved,0))return;
+    storage.clear();$('#remember').checked=false;
+  }
+  const problem=$('#error').textContent, failed=!$('#error').hidden;
+  await update(null,0);
+  if(failed){$('#error').textContent=`Сақталған файл ашылмады, үлгі көрсетілді. ${problem}`;$('#error').hidden=false;}
+})();
